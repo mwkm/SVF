@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vanity by Artixels — Sub-window Variance Filter</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230a0804'/%3E%3Crect x='2' y='2' width='28' height='28' fill='none' stroke='%23ffb000' stroke-width='2'/%3E%3Cline x1='16' y1='4' x2='16' y2='28' stroke='%23ffd675' stroke-width='2'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    /* Base reset & retro-Amber console design tokens */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      /* Single-hue P3 phosphor amber console palette */
+      --bg: #0a0804;
+      --surface: #120e07;
+      --surface-2: #181208;
+      --surface-hover: #221a0b;
+      --amber: #ffb000;
+      --amber-bright: #ffd675;
+      --amber-dim: #b47c1c;
+      --amber-faint: rgba(255, 176, 0, 0.12);
+      --border: rgba(255, 176, 0, 0.28);
+      --border-strong: rgba(255, 176, 0, 0.62);
+      --glow: 0 0 12px rgba(255, 176, 0, 0.22);
+
+      /* Type scale (12px absolute floor) */
+      --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+      --text-xs: clamp(0.75rem, 0.72rem + 0.12vw, 0.8125rem);
+      --text-sm: clamp(0.8125rem, 0.78rem + 0.15vw, 0.875rem);
+      --text-base: clamp(0.875rem, 0.84rem + 0.2vw, 1rem);
+      --text-xl: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
+
+      /* 4px spacing scale */
+      --space-1: 0.25rem;
+      --space-2: 0.5rem;
+      --space-3: 0.75rem;
+      --space-4: 1rem;
+      --space-5: 1.25rem;
+      --radius: 2px;
+      --transition: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    html, body {
+      min-height: 100dvh;
+      background-color: var(--bg);
+      color: var(--amber);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Subtle CRT scanline sheen on console background (never over image pixels) */
+    body {
+      background-image: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 176, 0, 0.025) 0px,
+        rgba(255, 176, 0, 0.025) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      display: flex;
+      flex-direction: column;
+    }
+
+    a, button, input, select {
+      font: inherit;
+      color: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--amber-bright);
+      outline-offset: 2px;
+    }
+
+    /* Top Console Header */
+    .console-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      font-size: var(--text-xl);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--amber-bright);
+      text-shadow: var(--glow);
+    }
+
+    .brand-title .by-word {
+      font-weight: 400;
+      font-size: var(--text-sm);
+      color: var(--amber-dim);
+      text-transform: lowercase;
+      letter-spacing: 0.02em;
+      margin-inline: 0.25rem;
+    }
+
+    .brand-title a {
+      color: var(--amber);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border-strong);
+      padding-bottom: 1px;
+      transition: color var(--transition), border-color var(--transition), text-shadow var(--transition);
+    }
+
+    .brand-title a:hover {
+      color: var(--amber-bright);
+      border-color: var(--amber-bright);
+      text-shadow: var(--glow);
+    }
+
+    .brand-tag {
+      font-size: var(--text-xs);
+      color: var(--amber-dim);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    /* Segmented Backend Toggle */
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      padding: 0.35rem 0.7rem;
+      font-size: var(--text-xs);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--amber-dim);
+      cursor: pointer;
+      transition: background var(--transition), color var(--transition);
+    }
+
+    .seg-btn + .seg-btn {
+      border-left: 1px solid var(--border);
+    }
+
+    .seg-btn:hover:not(:disabled) {
+      background: var(--amber-faint);
+      color: var(--amber-bright);
+    }
+
+    .seg-btn.active {
+      background: var(--amber);
+      color: var(--bg);
+    }
+
+    .seg-btn:disabled {
+      opacity: 0.62;
+      color: var(--amber-dim);
+      cursor: not-allowed;
+    }
+
+    /* Console Buttons & Selects */
+    .cmd-btn, .cmd-select {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 0.35rem 0.65rem;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--amber);
+      cursor: pointer;
+      transition: background var(--transition), border-color var(--transition), color var(--transition);
+    }
+
+    .cmd-btn:hover, .cmd-select:hover {
+      background: var(--surface-hover);
+      border-color: var(--amber-bright);
+      color: var(--amber-bright);
+    }
+
+    .cmd-btn.active {
+      background: var(--amber);
+      color: var(--bg);
+      font-weight: 700;
+    }
+
+    .cmd-select option {
+      background: var(--surface);
+      color: var(--amber);
+    }
+
+    /* Main Workspace Layout */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 336px;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      max-width: 1720px;
+      width: 100%;
+      margin: 0 auto;
+      min-height: 0;
+    }
+
+    /* Left Column: Main A/B Viewport + Detail Strip */
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 0.4rem var(--space-3);
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      font-size: var(--text-xs);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .panel-title {
+      font-weight: 700;
+      color: var(--amber-bright);
+    }
+
+    .panel-meta {
+      color: var(--amber-dim);
+      font-size: var(--text-xs);
+    }
+
+    /* Main A/B Split Viewport */
+    .ab-panel {
+      flex: 1;
+      min-height: 360px;
+    }
+
+    .ab-stage {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #060502;
+      padding: var(--space-2);
+      min-height: 320px;
+      overflow: hidden;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .ab-stage.drag-over {
+      box-shadow: inset 0 0 0 2px var(--amber-bright);
+      background: rgba(255, 176, 0, 0.08);
+    }
+
+    .ab-canvas-wrap {
+      position: relative;
+      display: inline-flex;
+      max-width: 100%;
+      max-height: 50dvh;
+      line-height: 0;
+      border: 1px solid var(--border);
+      cursor: ew-resize;
+    }
+
+    #mainCanvas {
+      display: block;
+      max-width: 100%;
+      max-height: 50dvh;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    /* Splitter Hairline & Handle */
+    .splitter-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      transform: translateX(-1px);
+      background: var(--amber-bright);
+      box-shadow: 0 0 8px rgba(255, 176, 0, 0.85), 0 0 2px #000;
+      pointer-events: none;
+    }
+
+    .splitter-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius);
+      background: rgba(10, 8, 4, 0.92);
+      border: 1px solid var(--amber-bright);
+      color: var(--amber-bright);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: var(--text-xs);
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.85), var(--glow);
+      pointer-events: none;
+    }
+
+    .ab-badge {
+      position: absolute;
+      top: var(--space-2);
+      padding: 0.2rem 0.5rem;
+      background: rgba(10, 8, 4, 0.86);
+      border: 1px solid var(--border-strong);
+      font-size: var(--text-xs);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--amber-bright);
+      pointer-events: none;
+      line-height: 1.3;
+    }
+
+    .ab-badge.left { left: var(--space-2); }
+    .ab-badge.right { right: var(--space-2); }
+
+    /* Detail Inspection Strip (3 smaller windows) */
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-3);
+    }
+
+    .detail-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color var(--transition), box-shadow var(--transition);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .detail-card:hover {
+      border-color: var(--amber);
+    }
+
+    .detail-card.inspecting {
+      border-color: var(--amber-bright);
+      box-shadow: var(--glow);
+    }
+
+    .detail-canvas-box {
+      background: #060502;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-1);
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+    }
+
+    .detail-canvas-box canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    /* Right Column: Console Control Rack */
+    .rack-col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .control-body {
+      padding: var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+    }
+
+    .slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--text-xs);
+    }
+
+    .slider-label {
+      color: var(--amber);
+      letter-spacing: 0.05em;
+    }
+
+    .slider-val {
+      color: var(--amber-bright);
+      font-weight: 700;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 0.05rem 0.4rem;
+      min-width: 4.5rem;
+      text-align: right;
+    }
+
+    /* Retro-Amber Range Slider */
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 1px;
+      cursor: pointer;
+    }
+
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 18px;
+      background: var(--amber);
+      border: 1px solid var(--amber-bright);
+      border-radius: 1px;
+      box-shadow: var(--glow);
+      cursor: pointer;
+    }
+
+    input[type='range']::-moz-range-thumb {
+      width: 14px;
+      height: 18px;
+      background: var(--amber);
+      border: 1px solid var(--amber-bright);
+      border-radius: 1px;
+      box-shadow: var(--glow);
+      cursor: pointer;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-2);
+    }
+
+    .telemetry-list {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      row-gap: var(--space-1);
+      column-gap: var(--space-3);
+      font-size: var(--text-xs);
+    }
+
+    .telemetry-list dt {
+      color: var(--amber-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .telemetry-list dd {
+      color: var(--amber-bright);
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .status-note {
+      font-size: var(--text-xs);
+      color: var(--amber-dim);
+      border-top: 1px solid var(--border);
+      padding-top: var(--space-2);
+    }
+
+    /* Collapsible API Doc Bar under Detail Images */
+    .api-doc-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .api-doc-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 0.42rem var(--space-3);
+      background: var(--surface-2);
+      font-size: var(--text-xs);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+      transition: background var(--transition);
+    }
+
+    .api-doc-bar::-webkit-details-marker {
+      display: none;
+    }
+
+    .api-doc-bar:hover {
+      background: var(--surface-hover);
+    }
+
+    .api-doc-panel[open] .api-doc-bar {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .api-doc-right {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .api-doc-summary {
+      color: var(--amber-dim);
+      text-transform: none;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .api-doc-toggle {
+      color: var(--amber-bright);
+      font-weight: 700;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      padding: 0.08rem 0.42rem;
+      flex-shrink: 0;
+    }
+
+    .api-doc-panel .api-doc-toggle::after {
+      content: '+ OPEN';
+    }
+
+    .api-doc-panel[open] .api-doc-toggle::after {
+      content: '- CLOSE';
+    }
+
+    .api-doc-body {
+      padding: var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      background: #0c0904;
+    }
+
+    .api-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+
+    .api-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: var(--space-2) var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .api-sig {
+      font-size: var(--text-xs);
+      font-weight: 700;
+      color: var(--amber-bright);
+      word-break: break-word;
+    }
+
+    .api-desc {
+      font-size: var(--text-xs);
+      color: var(--amber-dim);
+      line-height: 1.45;
+    }
+
+    .api-code {
+      margin: 0;
+      padding: var(--space-2) var(--space-3);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: var(--text-xs);
+      line-height: 1.5;
+      color: var(--amber);
+      overflow-x: auto;
+    }
+
+    @media (max-width: 720px) {
+      .api-grid {
+        grid-template-columns: 1fr;
+      }
+      .api-doc-summary {
+        display: none;
+      }
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    /* Responsive Mobile & Narrow Tablet Reflow */
+    @media (max-width: 1024px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      .ab-canvas-wrap, #mainCanvas {
+        max-height: 46dvh;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .console-header {
+        padding: var(--space-3);
+      }
+      .workspace {
+        padding: var(--space-2) var(--space-3);
+      }
+      .detail-grid {
+        grid-template-columns: 1fr;
+      }
+      .detail-canvas-box {
+        aspect-ratio: 16 / 9;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="console-header">
+    <div class="brand-group">
+      <h1 class="brand-title">
+        Vanity<span class="by-word">by</span><a href="https://x.com/artixels" target="_blank" rel="noopener noreferrer">Artixels</a>
+      </h1>
+      <span class="brand-tag">SVF // 2-Pass Edge-Aware Console</span>
+    </div>
+
+    <div class="header-actions">
+      <div class="segmented" role="group" aria-label="GPU Backend">
+        <button type="button" class="seg-btn" id="btnWebGL2" data-backend="webgl2">WebGL2</button>
+        <button type="button" class="seg-btn" id="btnWebGPU" data-backend="webgpu">WebGPU</button>
+      </div>
+
+      <select id="sampleSelect" class="cmd-select" aria-label="Default test plate">
+        <option value="01_kitty">PLATE 01 // KITTY</option>
+        <option value="02_man">PLATE 02 // MAN</option>
+      </select>
+
+      <button type="button" class="cmd-btn" id="btnLoadImg">Load Image</button>
+      <input type="file" id="fileInput" accept="image/*" class="sr-only" />
+      <button type="button" class="cmd-btn" id="btnExport">Export B</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Stage: Main A/B Viewport + Detail Windows -->
+    <section class="stage-col" aria-label="Image Viewports">
+      <div class="panel ab-panel">
+        <div class="panel-bar">
+          <span class="panel-title">A/B Viewport // Drag Divider to Slice</span>
+          <span class="panel-meta" id="splitReadout">SPLIT 50% // B: MIXED</span>
+        </div>
+
+        <div class="ab-stage" id="dropZone">
+          <div
+            class="ab-canvas-wrap"
+            id="abWrap"
+            tabindex="0"
+            role="slider"
+            aria-label="Before and after split divider"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="50"
+          >
+            <canvas id="mainCanvas" width="960" height="600"></canvas>
+            <div class="splitter-line" id="splitterLine"></div>
+            <div class="splitter-handle" id="splitterHandle" aria-hidden="true">&lt;|&gt;</div>
+            <span class="ab-badge left">A // ORIGINAL</span>
+            <span class="ab-badge right" id="badgeRight">B // FILTERED</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Smaller Windows for Filtered Base & Multi-Scale Residues -->
+      <div class="detail-grid" aria-label="Filtered Detail Layers">
+        <div class="detail-card" id="cardBase" data-inspect="base" title="Click to inspect Base on side B">
+          <div class="panel-bar">
+            <span class="panel-title">B2 // Base</span>
+            <span class="panel-meta">2-Pass Smooth</span>
+          </div>
+          <div class="detail-canvas-box">
+            <canvas id="baseCanvas" width="320" height="200"></canvas>
+          </div>
+        </div>
+
+        <div class="detail-card" id="cardFine" data-inspect="d1" title="Click to inspect Pass 1 Fine Residue on side B">
+          <div class="panel-bar">
+            <span class="panel-title">D1 // Fine</span>
+            <span class="panel-meta" id="metaFine">Pass 1 Residue</span>
+          </div>
+          <div class="detail-canvas-box">
+            <canvas id="fineCanvas" width="320" height="200"></canvas>
+          </div>
+        </div>
+
+        <div class="detail-card" id="cardMed" data-inspect="d2" title="Click to inspect Pass 2 Medium Residue on side B">
+          <div class="panel-bar">
+            <span class="panel-title">D2 // Medium</span>
+            <span class="panel-meta" id="metaMed">Pass 2 Residue</span>
+          </div>
+          <div class="detail-canvas-box">
+            <canvas id="medCanvas" width="320" height="200"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Quick API Reference Bar for axSVF.js -->
+      <details class="api-doc-panel" id="apiDocPanel">
+        <summary class="api-doc-bar">
+          <span class="panel-title">API Doc // axSVF.js</span>
+          <span class="api-doc-right">
+            <span class="api-doc-summary">create &middot; setBackend &middot; createImage &middot; filter &middot; preview</span>
+            <span class="api-doc-toggle" aria-hidden="true"></span>
+          </span>
+        </summary>
+        <div class="api-doc-body">
+          <div class="api-grid">
+            <div class="api-item">
+              <code class="api-sig">await AxSVF.create({ backend?: 'auto' | 'webgpu' | 'webgl2' })</code>
+              <span class="api-desc">Initializes a standalone SVF processor. 'auto' picks hardware WebGPU if available, otherwise WebGL2.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">await AxSVF.probeCapabilities()</code>
+              <span class="api-desc">Returns { webgl2, webgpu, webgpuIsFallback } describing browser GPU support.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">await svf.setBackend('webgl2' | 'webgpu')</code>
+              <span class="api-desc">Hot-swaps the active GPU backend on the fly. Re-upload source images with createImage() afterwards.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">svf.createImage(source)</code>
+              <span class="api-desc">Uploads HTMLImageElement, HTMLCanvasElement, ImageBitmap, or ImageData into a float32 GPU texture handle.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">svf.filter(input, { radius, epsilon }, out?)</code>
+              <span class="api-desc">Single-pass SVF. Returns { filtered, residue, timeMs }. Pass optional out to reuse GPU output textures.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">await svf.preview(canvas, opts)</code>
+              <span class="api-desc">Fast GPU preview to a 2D canvas. Modes: 'image', 'residue' (gain), 'compose' (base, residues, weights), 'split', 'split-residue'.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">svf.destroyImage(handle) / svf.dispose()</code>
+              <span class="api-desc">Releases an individual GPU texture handle or all GPU pipelines, scratch buffers, and contexts owned by the instance.</span>
+            </div>
+            <div class="api-item">
+              <code class="api-sig">svf.backend &middot; svf.capabilities</code>
+              <span class="api-desc">Read-only getters for the active backend name ('webgl2' | 'webgpu') and probed capability flags.</span>
+            </div>
+          </div>
+          <pre class="api-code">import { AxSVF } from './axSVF.js';
+
+const svf = await AxSVF.create({ backend: 'auto' });
+const src = svf.createImage(imgElement);
+const p1  = svf.filter(src, { radius: 2, epsilon: 0.024 });          // { filtered: B1, residue: D1 }
+const p2  = svf.filter(p1.filtered, { radius: 3, epsilon: 0.036 });  // { filtered: B2, residue: D2 }
+await svf.preview(canvas, { mode: 'compose', base: p2.filtered, residues: [p1.residue, p2.residue], weights: [2, 2] });</pre>
+        </div>
+      </details>
+    </section>
+
+    <!-- Right Control Rack: Per-Pass SVF Parameters + Mixer + Telemetry -->
+    <aside class="rack-col" aria-label="Filter Controls">
+      <!-- Pass 1 -->
+      <section class="panel">
+        <div class="panel-bar">
+          <span class="panel-title">Pass 01 // Fine SVF</span>
+          <span class="panel-meta">I &rarr; B1 + D1</span>
+        </div>
+        <div class="control-body">
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="r1Slider">RADIUS (r1)</label>
+              <span class="slider-val" id="r1Val">2 px</span>
+            </div>
+            <input type="range" id="r1Slider" min="1" max="24" step="1" value="2" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="e1Slider">EPSILON (&epsilon;1)</label>
+              <span class="slider-val" id="e1Val">0.024</span>
+            </div>
+            <input type="range" id="e1Slider" min="0.001" max="0.100" step="0.001" value="0.024" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Pass 2 -->
+      <section class="panel">
+        <div class="panel-bar">
+          <span class="panel-title">Pass 02 // Medium SVF</span>
+          <span class="panel-meta">B1 &rarr; B2 + D2</span>
+        </div>
+        <div class="control-body">
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="r2Slider">RADIUS (r2)</label>
+              <span class="slider-val" id="r2Val">3 px</span>
+            </div>
+            <input type="range" id="r2Slider" min="1" max="32" step="1" value="3" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="e2Slider">EPSILON (&epsilon;2)</label>
+              <span class="slider-val" id="e2Val">0.036</span>
+            </div>
+            <input type="range" id="e2Slider" min="0.001" max="0.100" step="0.001" value="0.036" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Detail Recomposition Mixer -->
+      <section class="panel">
+        <div class="panel-bar">
+          <span class="panel-title">Detail Mixer</span>
+          <span class="panel-meta">B2 + w1&middot;D1 + w2&middot;D2</span>
+        </div>
+        <div class="control-body">
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="w1Slider">FINE WEIGHT (w1)</label>
+              <span class="slider-val" id="w1Val">2.00</span>
+            </div>
+            <input type="range" id="w1Slider" min="0" max="3" step="0.05" value="2" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="w2Slider">MEDIUM WEIGHT (w2)</label>
+              <span class="slider-val" id="w2Val">2.00</span>
+            </div>
+            <input type="range" id="w2Slider" min="0" max="3" step="0.05" value="2" />
+          </div>
+
+          <div class="preset-grid">
+            <button type="button" class="cmd-btn" data-preset="smooth">Smooth</button>
+            <button type="button" class="cmd-btn" data-preset="soft">Soft Fine</button>
+            <button type="button" class="cmd-btn active" data-preset="enhance">Enhance</button>
+            <button type="button" class="cmd-btn" data-preset="identity">Identity 1:1</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Stats Readout -->
+      <section class="panel">
+        <div class="panel-bar">
+          <span class="panel-title">Stats</span>
+          <span class="panel-meta" id="statusBadge">READY</span>
+        </div>
+        <div class="control-body">
+          <dl class="telemetry-list">
+            <dt>Active Engine</dt><dd id="telBackend">--</dd>
+            <dt>Resolution</dt><dd id="telRes">--</dd>
+            <dt>Pass 1 Dispatch</dt><dd id="telP1">--</dd>
+            <dt>Pass 2 Dispatch</dt><dd id="telP2">--</dd>
+          </dl>
+          <p class="status-note" id="statusNote">
+            Drop any image onto the viewport or click a detail tile to inspect on side B.
+          </p>
+        </div>
+      </section>
+
+      <!-- Residue Preview Gain -->
+      <section class="panel">
+        <div class="panel-bar">
+          <span class="panel-title">Residue Gain</span>
+          <span class="panel-meta">D1 / D2 Display</span>
+        </div>
+        <div class="control-body">
+          <div class="slider-row">
+            <div class="slider-head">
+              <label class="slider-label" for="gainSlider">AMPLIFICATION</label>
+              <span class="slider-val" id="gainVal">5.0&times;</span>
+            </div>
+            <input type="range" id="gainSlider" min="1" max="12" step="0.5" value="5" />
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module">
+    import { AxSVF } from './axSVF.js';
+
+    // -----------------------------------------------------------------------
+    // Default Public Domain Test Plates
+    // -----------------------------------------------------------------------
+    const DEFAULT_PLATES = {
+      '01_kitty': { url: './plates/01_kitty.jpg', label: 'PLATE 01 // KITTY' },
+      '02_man':   { url: './plates/02_man.jpg',   label: 'PLATE 02 // MAN' },
+    };
+    const plateCache = new Map();
+
+    async function loadDefaultPlate(key) {
+      const entry = DEFAULT_PLATES[key];
+      if (!entry) throw new Error(`Unknown plate: ${key}`);
+      if (plateCache.has(key)) return plateCache.get(key);
+
+      // Load via fetch -> blob URL so getImageData never taints across CDN or sandboxed origins
+      const loadFromSrc = (src, useCors) => new Promise((resolve, reject) => {
+        const img = new Image();
+        if (useCors) img.crossOrigin = 'anonymous';
+        img.decoding = 'async';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(`Failed to decode ${entry.url}`));
+        img.src = src;
+      });
+
+      let img;
+      try {
+        const resp = await fetch(entry.url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        const objUrl = URL.createObjectURL(blob);
+        try {
+          img = await loadFromSrc(objUrl, false);
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      } catch (_) {
+        img = await loadFromSrc(entry.url, true);
+      }
+
+      plateCache.set(key, img);
+      return img;
+    }
+
+    // -----------------------------------------------------------------------
+    // Demo State & DOM References
+    // -----------------------------------------------------------------------
+    const dom = {
+      btnWebGL2:      document.getElementById('btnWebGL2'),
+      btnWebGPU:      document.getElementById('btnWebGPU'),
+      sampleSelect:   document.getElementById('sampleSelect'),
+      btnLoadImg:     document.getElementById('btnLoadImg'),
+      fileInput:      document.getElementById('fileInput'),
+      btnExport:      document.getElementById('btnExport'),
+      dropZone:       document.getElementById('dropZone'),
+      abWrap:         document.getElementById('abWrap'),
+      mainCanvas:     document.getElementById('mainCanvas'),
+      baseCanvas:     document.getElementById('baseCanvas'),
+      fineCanvas:     document.getElementById('fineCanvas'),
+      medCanvas:      document.getElementById('medCanvas'),
+      splitterLine:   document.getElementById('splitterLine'),
+      splitterHandle: document.getElementById('splitterHandle'),
+      splitReadout:   document.getElementById('splitReadout'),
+      badgeRight:     document.getElementById('badgeRight'),
+      r1Slider:       document.getElementById('r1Slider'),
+      r1Val:          document.getElementById('r1Val'),
+      e1Slider:       document.getElementById('e1Slider'),
+      e1Val:          document.getElementById('e1Val'),
+      r2Slider:       document.getElementById('r2Slider'),
+      r2Val:          document.getElementById('r2Val'),
+      e2Slider:       document.getElementById('e2Slider'),
+      e2Val:          document.getElementById('e2Val'),
+      w1Slider:       document.getElementById('w1Slider'),
+      w1Val:          document.getElementById('w1Val'),
+      w2Slider:       document.getElementById('w2Slider'),
+      w2Val:          document.getElementById('w2Val'),
+      gainSlider:     document.getElementById('gainSlider'),
+      gainVal:        document.getElementById('gainVal'),
+      telBackend:     document.getElementById('telBackend'),
+      telRes:         document.getElementById('telRes'),
+      telP1:          document.getElementById('telP1'),
+      telP2:          document.getElementById('telP2'),
+      statusBadge:    document.getElementById('statusBadge'),
+      statusNote:     document.getElementById('statusNote'),
+      detailCards:    Array.from(document.querySelectorAll('.detail-card')),
+      presetBtns:     Array.from(document.querySelectorAll('[data-preset]')),
+    };
+
+    const state = {
+      svf: null,
+      sourceCanvas: null, // CPU copy kept for seamless on-the-fly backend switches
+      srcTex: null,
+      pass1: null,        // { filtered, residue, timeMs }
+      pass2: null,        // { filtered, residue, timeMs }
+      r1: 2,
+      e1: 0.024,
+      r2: 3,
+      e2: 0.036,
+      w1: 2.0,
+      w2: 2.0,
+      gain: 5.0,
+      split: 0.5,
+      inspect: 'mixed',   // 'mixed' | 'base' | 'd1' | 'd2'
+      rafPending: false,
+      dirtyPass1: true,
+      dirtyPass2: true,
+    };
+
+    function sizeCanvases(w, h) {
+      dom.mainCanvas.width = w;
+      dom.mainCanvas.height = h;
+      const thumbW = 360;
+      const thumbH = Math.max(120, Math.round((thumbW * h) / w));
+      for (const c of [dom.baseCanvas, dom.fineCanvas, dom.medCanvas]) {
+        c.width = thumbW;
+        c.height = thumbH;
+      }
+    }
+
+    function releasePassTextures() {
+      if (!state.svf) return;
+      if (state.srcTex) { state.svf.destroyImage(state.srcTex); state.srcTex = null; }
+      if (state.pass1) {
+        state.svf.destroyImage(state.pass1.filtered);
+        state.svf.destroyImage(state.pass1.residue);
+        state.pass1 = null;
+      }
+      if (state.pass2) {
+        state.svf.destroyImage(state.pass2.filtered);
+        state.svf.destroyImage(state.pass2.residue);
+        state.pass2 = null;
+      }
+    }
+
+    function uploadSourceImage(imgOrCanvas) {
+      // Cap very large uploads at 1600px on long edge so sliders stay realtime
+      const rawW = imgOrCanvas.naturalWidth || imgOrCanvas.width;
+      const rawH = imgOrCanvas.naturalHeight || imgOrCanvas.height;
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+      const w = Math.max(16, Math.round(rawW * scale));
+      const h = Math.max(16, Math.round(rawH * scale));
+
+      const copy = document.createElement('canvas');
+      copy.width = w;
+      copy.height = h;
+      copy.getContext('2d').drawImage(imgOrCanvas, 0, 0, w, h);
+      state.sourceCanvas = copy;
+
+      releasePassTextures();
+      sizeCanvases(w, h);
+      state.srcTex = state.svf.createImage(copy);
+      dom.telRes.textContent = `${w} x ${h}`;
+      state.dirtyPass1 = true;
+      state.dirtyPass2 = true;
+      scheduleRender();
+    }
+
+    function scheduleRender() {
+      if (state.rafPending) return;
+      state.rafPending = true;
+      requestAnimationFrame(() => {
+        state.rafPending = false;
+        runPipelineAndPreview();
+      });
+    }
+
+    function runPipelineAndPreview() {
+      if (!state.svf || !state.srcTex) return;
+
+      // Pass 1: Original -> B1 (filtered) + D1 (fine residue)
+      if (state.dirtyPass1 || !state.pass1) {
+        state.pass1 = state.svf.filter(
+          state.srcTex,
+          { radius: state.r1, epsilon: state.e1 },
+          state.pass1
+        );
+        state.dirtyPass1 = false;
+        state.dirtyPass2 = true;
+        dom.telP1.textContent = `${state.pass1.timeMs.toFixed(2)} ms`;
+      }
+
+      // Pass 2: B1 -> B2 (final base) + D2 (medium residue)
+      if (state.dirtyPass2 || !state.pass2) {
+        state.pass2 = state.svf.filter(
+          state.pass1.filtered,
+          { radius: state.r2, epsilon: state.e2 },
+          state.pass2
+        );
+        state.dirtyPass2 = false;
+        dom.telP2.textContent = `${state.pass2.timeMs.toFixed(2)} ms`;
+      }
+
+      return renderPreviews();
+    }
+
+    async function renderPreviews() {
+      if (!state.svf || !state.pass1 || !state.pass2) return;
+      updateSplitterChrome();
+
+      const tasks = [];
+
+      // Main A/B split viewport
+      if (state.inspect === 'base') {
+        tasks.push(state.svf.preview(dom.mainCanvas, {
+          mode: 'split',
+          before: state.srcTex,
+          base: state.pass2.filtered,
+          residues: [state.pass1.residue, state.pass2.residue],
+          weights: [0, 0],
+          split: state.split,
+        }));
+      } else if (state.inspect === 'd1' || state.inspect === 'd2') {
+        const resTex = state.inspect === 'd1' ? state.pass1.residue : state.pass2.residue;
+        tasks.push(state.svf.preview(dom.mainCanvas, {
+          mode: 'split-residue',
+          before: state.srcTex,
+          residue: resTex,
+          gain: state.gain,
+          split: state.split,
+        }));
+      } else {
+        tasks.push(state.svf.preview(dom.mainCanvas, {
+          mode: 'split',
+          before: state.srcTex,
+          base: state.pass2.filtered,
+          residues: [state.pass1.residue, state.pass2.residue],
+          weights: [state.w1, state.w2],
+          split: state.split,
+        }));
+      }
+
+      // Smaller detail inspection windows
+      tasks.push(state.svf.preview(dom.baseCanvas, { mode: 'image', image: state.pass2.filtered }));
+      tasks.push(state.svf.preview(dom.fineCanvas, { mode: 'residue', residue: state.pass1.residue, gain: state.gain }));
+      tasks.push(state.svf.preview(dom.medCanvas,  { mode: 'residue', residue: state.pass2.residue, gain: state.gain }));
+
+      await Promise.all(tasks);
+    }
+
+    function updateSplitterChrome() {
+      const pct = Math.round(state.split * 100);
+      dom.splitterLine.style.left = `${state.split * 100}%`;
+      dom.splitterHandle.style.left = `${state.split * 100}%`;
+      dom.abWrap.setAttribute('aria-valuenow', String(pct));
+
+      const labelMap = {
+        mixed: 'MIXED',
+        base:  'B2 BASE',
+        d1:    'D1 FINE',
+        d2:    'D2 MEDIUM',
+      };
+      dom.splitReadout.textContent = `SPLIT ${pct}% // B: ${labelMap[state.inspect]}`;
+      dom.badgeRight.textContent = `B // ${labelMap[state.inspect]}`;
+    }
+
+    function updateBackendUI() {
+      const active = state.svf.backend;
+      const caps = state.svf.capabilities;
+      dom.btnWebGL2.classList.toggle('active', active === 'webgl2');
+      dom.btnWebGPU.classList.toggle('active', active === 'webgpu');
+      dom.btnWebGL2.disabled = !caps.webgl2;
+      dom.btnWebGPU.disabled = !caps.webgpu;
+      dom.btnWebGPU.title = caps.webgpu ? 'Switch to WebGPU compute backend' : 'WebGPU unavailable in this browser';
+      dom.telBackend.textContent = active.toUpperCase();
+    }
+
+    async function switchBackend(target) {
+      if (!state.svf || target === state.svf.backend) return;
+      dom.statusBadge.textContent = 'SWITCHING';
+      try {
+        // Release handles on old backend, swap engine, re-upload cached source canvas
+        releasePassTextures();
+        await state.svf.setBackend(target);
+        updateBackendUI();
+        if (state.sourceCanvas) {
+          state.srcTex = state.svf.createImage(state.sourceCanvas);
+          state.dirtyPass1 = true;
+          state.dirtyPass2 = true;
+          await runPipelineAndPreview();
+        }
+        dom.statusBadge.textContent = 'ONLINE';
+        dom.statusNote.textContent = `Switched live to ${target.toUpperCase()} backend.`;
+      } catch (err) {
+        dom.statusBadge.textContent = 'FALLBACK';
+        dom.statusNote.textContent = err.message;
+        updateBackendUI();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Interactive Wiring (Splitter, Per-Pass Sliders, Presets, Image Load)
+    // -----------------------------------------------------------------------
+    let draggingSplit = false;
+    function setSplitFromClientX(clientX) {
+      const rect = dom.abWrap.getBoundingClientRect();
+      if (!rect.width) return;
+      state.split = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      renderPreviews();
+    }
+
+    dom.abWrap.addEventListener('pointerdown', (e) => {
+      draggingSplit = true;
+      dom.abWrap.setPointerCapture(e.pointerId);
+      setSplitFromClientX(e.clientX);
+    });
+    dom.abWrap.addEventListener('pointermove', (e) => {
+      if (draggingSplit) setSplitFromClientX(e.clientX);
+    });
+    dom.abWrap.addEventListener('pointerup', () => { draggingSplit = false; });
+    dom.abWrap.addEventListener('pointercancel', () => { draggingSplit = false; });
+
+    dom.abWrap.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') {
+        state.split = Math.max(0, state.split - 0.02);
+        renderPreviews();
+        e.preventDefault();
+      } else if (e.key === 'ArrowRight') {
+        state.split = Math.min(1, state.split + 0.02);
+        renderPreviews();
+        e.preventDefault();
+      }
+    });
+
+    // Per-pass parameter sliders
+    dom.r1Slider.addEventListener('input', () => {
+      state.r1 = parseInt(dom.r1Slider.value, 10);
+      dom.r1Val.textContent = `${state.r1} px`;
+      state.dirtyPass1 = true;
+      scheduleRender();
+    });
+    dom.e1Slider.addEventListener('input', () => {
+      state.e1 = parseFloat(dom.e1Slider.value);
+      dom.e1Val.textContent = state.e1.toFixed(3);
+      state.dirtyPass1 = true;
+      scheduleRender();
+    });
+    dom.r2Slider.addEventListener('input', () => {
+      state.r2 = parseInt(dom.r2Slider.value, 10);
+      dom.r2Val.textContent = `${state.r2} px`;
+      state.dirtyPass2 = true;
+      scheduleRender();
+    });
+    dom.e2Slider.addEventListener('input', () => {
+      state.e2 = parseFloat(dom.e2Slider.value);
+      dom.e2Val.textContent = state.e2.toFixed(3);
+      state.dirtyPass2 = true;
+      scheduleRender();
+    });
+
+    // Mixer weights & residue preview gain
+    function syncMixerUI(activePreset = null) {
+      dom.w1Slider.value = String(state.w1);
+      dom.w2Slider.value = String(state.w2);
+      dom.w1Val.textContent = state.w1.toFixed(2);
+      dom.w2Val.textContent = state.w2.toFixed(2);
+      for (const b of dom.presetBtns) {
+        b.classList.toggle('active', b.dataset.preset === activePreset);
+      }
+    }
+
+    dom.w1Slider.addEventListener('input', () => {
+      state.w1 = parseFloat(dom.w1Slider.value);
+      state.inspect = 'mixed';
+      syncInspectCards();
+      syncMixerUI(null);
+      renderPreviews();
+    });
+    dom.w2Slider.addEventListener('input', () => {
+      state.w2 = parseFloat(dom.w2Slider.value);
+      state.inspect = 'mixed';
+      syncInspectCards();
+      syncMixerUI(null);
+      renderPreviews();
+    });
+    dom.gainSlider.addEventListener('input', () => {
+      state.gain = parseFloat(dom.gainSlider.value);
+      dom.gainVal.textContent = `${state.gain.toFixed(1)}x`;
+      renderPreviews();
+    });
+
+    const PRESETS = {
+      smooth:   { w1: 0.00, w2: 0.00 },
+      soft:     { w1: 0.15, w2: 1.15 },
+      enhance:  { w1: 2.00, w2: 2.00 },
+      identity: { w1: 1.00, w2: 1.00 },
+    };
+
+    for (const btn of dom.presetBtns) {
+      btn.addEventListener('click', () => {
+        const p = PRESETS[btn.dataset.preset];
+        if (!p) return;
+        state.w1 = p.w1;
+        state.w2 = p.w2;
+        state.inspect = 'mixed';
+        syncInspectCards();
+        syncMixerUI(btn.dataset.preset);
+        renderPreviews();
+      });
+    }
+
+    // Detail card click-to-inspect on side B
+    function syncInspectCards() {
+      for (const card of dom.detailCards) {
+        card.classList.toggle('inspecting', card.dataset.inspect === state.inspect);
+      }
+    }
+
+    for (const card of dom.detailCards) {
+      card.addEventListener('click', () => {
+        const key = card.dataset.inspect;
+        state.inspect = (state.inspect === key) ? 'mixed' : key;
+        syncInspectCards();
+        renderPreviews();
+      });
+    }
+
+    // Backend switch buttons
+    dom.btnWebGL2.addEventListener('click', () => switchBackend('webgl2'));
+    dom.btnWebGPU.addEventListener('click', () => switchBackend('webgpu'));
+
+    // Default test plate switcher
+    async function selectDefaultPlate(key) {
+      dom.statusBadge.textContent = 'LOADING';
+      try {
+        const img = await loadDefaultPlate(key);
+        uploadSourceImage(img);
+        dom.statusBadge.textContent = 'ONLINE';
+        dom.statusNote.textContent = `Loaded ${DEFAULT_PLATES[key].label} (${state.sourceCanvas.width}x${state.sourceCanvas.height}).`;
+      } catch (err) {
+        dom.statusBadge.textContent = 'ERROR';
+        dom.statusNote.textContent = err.message;
+      }
+    }
+
+    dom.sampleSelect.addEventListener('change', () => {
+      selectDefaultPlate(dom.sampleSelect.value);
+    });
+
+    // File upload + drag & drop
+    function loadImageFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        uploadSourceImage(img);
+        URL.revokeObjectURL(url);
+        dom.statusNote.textContent = `Loaded "${file.name}" (${state.sourceCanvas.width}x${state.sourceCanvas.height}).`;
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        dom.statusNote.textContent = `Could not decode "${file.name}".`;
+      };
+      img.src = url;
+    }
+
+    dom.btnLoadImg.addEventListener('click', () => dom.fileInput.click());
+    dom.fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) loadImageFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    dom.dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dom.dropZone.classList.add('drag-over');
+    });
+    dom.dropZone.addEventListener('dragleave', () => dom.dropZone.classList.remove('drag-over'));
+    dom.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dom.dropZone.classList.remove('drag-over');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        loadImageFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // Export full processed B frame as PNG
+    dom.btnExport.addEventListener('click', async () => {
+      if (!state.svf || !state.pass2) return;
+      const exp = document.createElement('canvas');
+      exp.width = state.sourceCanvas.width;
+      exp.height = state.sourceCanvas.height;
+      await state.svf.preview(exp, {
+        mode: 'compose',
+        base: state.pass2.filtered,
+        residues: [state.pass1.residue, state.pass2.residue],
+        weights: [state.w1, state.w2],
+      });
+      const a = document.createElement('a');
+      a.download = 'vanity-svf-output.png';
+      a.href = exp.toDataURL('image/png');
+      a.click();
+    });
+
+    // -----------------------------------------------------------------------
+    // Boot
+    // -----------------------------------------------------------------------
+    async function init() {
+      try {
+        state.svf = await AxSVF.create({ backend: 'auto' });
+        updateBackendUI();
+        await selectDefaultPlate('01_kitty');
+      } catch (err) {
+        dom.statusBadge.textContent = 'ERROR';
+        dom.statusNote.textContent = err.message;
+        console.error(err);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
